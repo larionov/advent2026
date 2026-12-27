@@ -1,0 +1,25 @@
+{
+  "name": "advent2026",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc && oxlint && oxfmt --check && go vet ./...",
+    "fmt": "oxfmt && gofmt -w ."
+  },
+  "dependencies": {
+    "@datastructures-js/priority-queue": "^6.4.0",
+    "@datastructures-js/queue": "^4.3.0",
+    "es-toolkit": "^1.54.0",
+    "fraction.js": "^5.3.4",
+    "js-combinatorics": "^2.1.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

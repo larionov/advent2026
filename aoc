@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+usage() {
+  cat >&2 <<'EOF'
+usage: ./aoc new <day>                          create dayNN from template/ and download its input
+       ./aoc [watch] ts <day> <part> [demo]     run dayNN/partN.ts
+       ./aoc [watch] go <day> <part> [demo]     run dayNN/partN/main.go
+
+With "watch", reruns whenever the day, lib/ or resources/ is saved.
+
+Reads resources/inputNN.txt by default. With "demo", runs every example in turn:
+inputNN_demo.txt, inputNN_demo1.txt, inputNN_demo2.txt and so on. "demo2" runs
+just that one; "demo1" means inputNN_demo.txt if there is no inputNN_demo1.txt.
+EOF
+  exit 2
+}
+
+die() {
+  echo "aoc: $*" >&2
+  exit 1
+}
+
+watch=
+if [[ ${1:-} == watch ]]; then
+  watch=1
+  shift
+fi
+[[ $# -ge 2 && $# -le 4 ]] || usage
+cmd=$1
+[[ $2 =~ ^(0?[1-9]|1[0-2])$ ]] || die "day must be 1-12, got '$2'"
+day=$((10#$2))
+dir=$(printf 'day%02d' "$day")
+input=$(printf 'resources/input%02d' "$day")
+
+new() {
+  if [[ -d $dir ]]; then
+    echo "$dir exists, left as is"
+  else
+    cp -r template "$dir"
+    echo "created $dir"
+  fi
+
+  mkdir -p resources
+  [[ -e ${input}_demo.txt ]] || touch "${input}_demo.txt"
+
+  if [[ -s $input.txt ]]; then
+    echo "$input.txt exists, not downloading again"
+    return
+  fi
+  if [[ -f .env ]]; then
+    # shellcheck source=/dev/null
+    . ./.env
+  fi
+  [[ -n ${AOC_SESSION:-} ]] ||
+    die "AOC_SESSION is not set (see README); or save the input to $input.txt by hand"
+  # The cookie goes through stdin so it never shows up in the process list.
+  curl -fsS --remove-on-error -o "$input.txt" \
+    -A "advent2026 input downloader ($(git config user.email))" \
+    -H @- "https://adventofcode.com/2026/day/$day/input" \
+    <<<"Cookie: session=$AOC_SESSION" ||
+    die "download failed; the session cookie may have expired"
+  echo "downloaded $input.txt"
+}
+
+run() {
+  [[ -d $dir ]] || die "$dir does not exist, run: ./aoc new $day"
+  local file n files=() status=0
+  if [[ $suffix == demo ]]; then
+    for n in '' {1..99}; do
+      file=${input}_demo$n.txt
+      if [[ -s $file ]]; then files+=("$file"); fi
+    done
+    [[ ${#files[@]} -gt 0 ]] || die "${input}_demo.txt is missing or empty"
+  else
+    file=$input${suffix:+_$suffix}.txt
+    if [[ $suffix == demo1 && ! -s $file ]]; then file=${input}_demo.txt; fi
+    [[ -s $file ]] || die "$file is missing or empty"
+    files=("$file")
+  fi
+
+  if [[ $watch ]]; then
+    # --no-vcs-ignore because resources/ is gitignored.
+    exec watchexec --restart --clear --shell=none --no-vcs-ignore \
+      -e ts,go,txt -w "$dir" -w lib -w resources \
+      -- ./aoc "$cmd" "$day" "${part#part}" ${suffix:+"$suffix"}
+  fi
+
+  [[ ${#files[@]} -gt 1 ]] || exec "$@" <"${files[0]}"
+  for file in "${files[@]}"; do
+    file=${file%.txt}
+    echo "=== ${file#"${input}_"}"
+    "$@" <"$file.txt" || status=1
+  done
+  exit $status
+}
+
+if [[ $cmd == new ]]; then
+  [[ $# -eq 2 && ! $watch ]] || usage
+  new
+  exit
+fi
+
+[[ $# -ge 3 ]] || usage
+[[ $3 =~ ^[12]$ ]] || die "part must be 1 or 2, got '$3'"
+part=part$3
+suffix=${4:-}
+
+case $cmd in
+  ts) run node "$dir/$part.ts" ;;
+  go) run go run "./$dir/$part" ;;
+  *) usage ;;
+esac
